@@ -29,7 +29,7 @@ local defaults = {
 	-- con modNonTargetAlpha apagado se deja la del juego
 	modNonTargetAlpha = true, nonTargetAlpha = 0.7,
 	bossIconSize = 13, -- calavera de los jefes (nivel ??)
-	levelFontSize = 11, -- tamano de letra del nivel (el "80")
+	levelFontSize = 11, levelScale = 1.2, -- el nivel conserva presencia en placas pequenas
 	nameWidth = 150, -- ancho max. del nombre, lo que no quepa se corta con ...
 	-- tintes de borde como en RBP (blanco = sin tocar)
 	borderTint = { 1, 1, 1 },              -- marco dorado (estilo Antiguo)
@@ -155,6 +155,7 @@ function SP.Reset()
 end
 
 local active, built = {}, {}
+local activeCount = 0
 SP.active = active -- placas visibles (las repasa el modulo Extras)
 local dirty = {} -- placas por actualizar, se vacia una vez por frame
 local guidPlate = {} -- GUID -> placa (registro de combate)
@@ -294,11 +295,20 @@ end
 -- si una placa da error, que no se lleve a las demas por delante.
 -- el error sale una sola vez en el chat para poder verlo
 local reported = {}
+local errorLog, errorLogMax = {}, 12
+SP.errorLog = errorLog
+local function RememberError(where, err)
+	local entry = string.format("[%s] %s", tostring(where), tostring(err))
+	errorLog[#errorLog + 1] = entry
+	while #errorLog > errorLogMax do table.remove(errorLog, 1) end
+	DEFAULT_CHAT_FRAME:AddMessage("|cffff5555HemsworkPlates error:|r " .. entry)
+end
+SP.RememberError = RememberError
 local function SafeCall(fn, plate)
 	local ok, err = pcall(fn, plate)
 	if not ok and not reported[err] then
 		reported[err] = true
-		DEFAULT_CHAT_FRAME:AddMessage("|cffff5555HemsworkPlates error:|r " .. tostring(err))
+		RememberError("runtime", err)
 	end
 end
 
@@ -363,7 +373,7 @@ for i = 1, 4 do PARTY[i] = "party" .. i end
 
 -- medidor de rendimiento (/hms perf)
 local clock = debugprofilestop or function() return GetTime() * 1000 end
-local perf = { start = GetTime(), frames = 0, total = 0, max = 0, evMax = 0, update = 0, restyle = 0, cast = 0, built = 0 }
+local perf = { start = GetTime(), frames = 0, total = 0, max = 0, evMax = 0, update = 0, restyle = 0, cast = 0, built = 0, active = 0 }
 SP.perf = perf
 
 -- saca una pieza nativa de la placa. con alpha no vale (el juego lo vuelve a poner), con el parent si
@@ -616,7 +626,9 @@ local function SyncLevelBadge(sp)
 	-- sobre el mismo negro del borde a la derecha de la barra
 	local o, b = sp.outline, sp.olB
 	if sp.nameLeft and o.rr and b then
-		local ext = on and sp.olExt or 0
+		-- El nivel tiene su propio bloque; el contorno de la barra no debe
+		-- crecer alrededor de el.
+		local ext = 0
 		o.f:ClearAllPoints()
 		o.f:SetPoint("TOPLEFT", sp, "TOPLEFT", -b, b)
 		o.f:SetPoint("BOTTOMRIGHT", sp, "BOTTOMRIGHT", b + ext, -b)
@@ -804,9 +816,11 @@ local function Restyle(plate)
 	local one = SnapSize(1, px)
 	local oldGap = 0
 	-- lados bien redondeados como la barra de WotLK Classic (radio = 45% de la altura)
-	local round = (not old and sp.nameLeft) and SnapSize(math.max(h * 0.45, 2), px) or nil
-	-- en este estilo el borde es de 4px, para que se note como en Classic
-	local ob = round and 4 * one or one
+	-- La referencia usa esquinas apenas redondeadas, no una pastilla completa.
+	local round = (not old and sp.nameLeft) and SnapSize(math.min(math.max(h * 0.22, 1), 2), px) or nil
+	-- En la referencia el contorno es fino, especialmente en las placas aliadas.
+	-- Dos pixeles mantienen la silueta sin comerse una barra pequena.
+	local ob = round and 2 * one or one
 	sp.olB = ob
 	RoundPill(sp.outline, round and round + ob, w + 2 * ob)
 	for _, pp in ipairs({ sp.bgp, sp.fillp, sp.trail }) do RoundPill(pp, round, w) end
@@ -856,19 +870,25 @@ local function Restyle(plate)
 
 		sp.name:ClearAllPoints()
 		-- centrado sobre la barra (en el estilo de WotLK Classic, por encima de su borde grueso)
-		sp.name:SetPoint("BOTTOM", sp, "TOP", Snap(cfg.nameX, px), ob + Snap(2 + cfg.nameY, px))
+		sp.name:SetPoint("BOTTOM", sp, "TOP", Snap(cfg.nameX, px), ob + Snap(1 + cfg.nameY, px))
 		sp.name:SetJustifyH("CENTER")
 		sp.name:SetWidth(cfg.nameWidth + 6)
 		sp.level:ClearAllPoints()
 		if sp.nameLeft then
 			-- el nivel va dentro del borde, a la derecha de la barra, con la letra
 			-- algo mas pequena (WotLK Classic). SyncLevelBadge estira el borde
-			local lfs = (cfg.levelFontSize or fs) * 0.85
+			local lfs = (cfg.levelFontSize or fs) * 0.85 * (cfg.levelScale or 1)
 			SetFontSafe(sp.level, cfg.font, lfs, outline)
-			local bw = SnapSize(lfs * 1.4 + 2, px)
+			-- El nivel va en una etiqueta casi cuadrada, un poco mas alta que
+			-- la barra, como en la referencia original.
+			local badgeSize = SnapSize(math.max(h + 6 * one, lfs * 1.55), px)
+			local bw = SnapSize(math.max(lfs * 1.65 + 2, badgeSize), px)
 			sp.olExt = bw
 			sp.lvbg:SetWidth(bw)
-			sp.lvbg:SetHeight(h)
+			sp.lvbg:SetHeight(badgeSize)
+			local badgeRound = SnapSize(math.max(badgeSize * 0.28, 2), px)
+			RoundPill(sp.lvbadge, badgeRound, bw)
+			ColorPill(sp.lvbadge, 0.16, 0.16, 0.16, 0.95)
 			sp.lvbg:ClearAllPoints()
 			sp.lvbg:SetPoint("LEFT", sp, "RIGHT", 0, 0)
 			sp.level:SetPoint("CENTER", sp.lvbg, "CENTER", one, 0)
@@ -1088,9 +1108,10 @@ local function Build(plate)
 	if sp.name.SetWordWrap then sp.name:SetWordWrap(false) end
 	sp.level = NewFont(sp.top, "LEFT")
 	sp.level:SetPoint("LEFT", sp, "RIGHT", 4, 0)
-	-- hueco del nivel dentro del borde (estilo WotLK Classic); no pinta nada,
-	-- el fondo es el negro del borde
-	sp.lvbg = CreateFrame("Frame", nil, sp)
+	-- Bloque independiente del nivel: va pegado a la barra y se pinta como
+	-- una pequena pastilla redondeada, no como una extension del borde.
+	sp.lvbadge = NewPill(sp, 7)
+	sp.lvbg = sp.lvbadge.f
 	sp.lvbg:Hide()
 	sp.boss = sp.top:CreateTexture(nil, "OVERLAY")
 	sp.boss:SetTexture("Interface\\TargetingFrame\\UI-TargetingFrame-Skull")
@@ -2049,12 +2070,17 @@ local function Restack(dt)
 end
 
 local function Position(dt)
-	if cfg.stacking then
-		Restack(dt)
+	if SP.UpdatePosition then
+		SP.UpdatePosition(active, cfg, dt, Place, Restack)
 	else
-		for plate, sp in pairs(active) do
-			sp.curOff = 0
-			Place(sp, plate, cfg.offsetY)
+		-- respaldo para cargas parciales o errores de orden de archivos
+		if cfg.stacking then
+			Restack(dt)
+		else
+			for plate, sp in pairs(active) do
+				sp.curOff = 0
+				Place(sp, plate, cfg.offsetY)
+			end
 		end
 	end
 end
@@ -2112,8 +2138,32 @@ local function Forget(plate)
 	if plate.spGUID and guidPlate[plate.spGUID] == plate then guidPlate[plate.spGUID] = nil end
 	if plate.spName and plateByName[plate.spName] == plate then plateByName[plate.spName] = nil end
 	plate.spGUID, plate.spName, plate.spUnit = nil, nil, nil
-	active[plate] = nil
+	if active[plate] then
+		active[plate] = nil
+		activeCount = math.max(0, activeCount - 1)
+	end
 	dirty[plate] = nil
+	-- Las placas de WoW se reutilizan. Ocultar explicitamente los elementos
+	-- temporales evita que un cast, debuff, GCD o marcador viejo reaparezca
+	-- sobre la siguiente unidad que use el mismo frame.
+	local sp = plate.sp
+	if sp then
+		sp.casting, sp.intUntil, sp.castHidAt = false, nil, nil
+		sp.testStart, sp.testUntil = nil, nil
+		sp.auraDirty, sp.castNI = true, nil
+		sp.healPos, sp.idStr = nil, false
+		if sp.cast then sp.cast:Hide() end
+		if sp.debuff then sp.debuff:Hide() end
+		if sp.gcdFrame then sp.gcdFrame:Hide() end
+		if sp.heal then sp.heal:Hide() end
+		if sp.idText then sp.idText:Hide() end
+		if sp.targetText then sp.targetText:Hide() end
+		if sp.focusText then sp.focusText:Hide() end
+		if sp.purge then sp.purge:Hide() end
+		if sp.combat then sp.combat:Hide() end
+		if sp.totem then sp.totem:Hide() end
+		StopTrail(sp)
+	end
 end
 
 -- Placa de un token de evento (arena1, target, party2...), buscada por nombre
@@ -2178,6 +2228,7 @@ local function OnPlateShow(plate)
 	sp:SetPoint("CENTER", plate, "CENTER", 0, 0)
 	sp.posX, sp.posY = 0, 0
 	active[plate] = sp
+	activeCount = activeCount + 1
 	sp:Show()
 	UpdatePlate(plate)
 end
@@ -2492,6 +2543,7 @@ SP.GLOBAL_EVENTS = {
 -- apunta lo que cuesta cada frame y avisa de picos (max. cada 10 s)
 local lastWarn = 0
 function SP.RecordFrame(cost, u0, r0, b0)
+	perf.active = activeCount
 	perf.frames = perf.frames + 1
 	perf.total = perf.total + cost
 	if cost > perf.max then
@@ -2686,10 +2738,15 @@ function OnEvent(self, event, arg1)
 				self.acc = 0
 				MarkAll()
 			end
-			self.scanAcc = (self.scanAcc or 0) + dt
-			if self.scanAcc >= 0.25 then
-				self.scanAcc = 0
-				SafeCall(Scan)
+			-- Awesome WotLK avisa cuando una placa aparece o desaparece.
+			-- El escaneo periodico solo hace falta en el modo de respaldo,
+			-- donde la API no ofrece esos eventos.
+			if not HAS_AWESOME then
+				self.scanAcc = (self.scanAcc or 0) + dt
+				if self.scanAcc >= 0.25 then
+					self.scanAcc = 0
+					SafeCall(Scan)
+				end
 			end
 		end
 	elseif SP.UNIT_EVENTS[event] then
@@ -2761,6 +2818,13 @@ function SlashHandler(msg)
 			break
 		end
 		if not shown then print(T("HemsworkPlates: no hay placas activas, apunta a un mob cercano.")) end
+	elseif msg == "errors" or msg == "debug errors" then
+		if #errorLog == 0 then
+			print(T("HemsworkPlates: no hay errores registrados."))
+		else
+			print(T("|cff66ccffHemsworkPlates errores recientes:|r"))
+			for i, entry in ipairs(errorLog) do print(string.format("  %d. %s", i, entry)) end
+		end
 	elseif msg == "cast" then
 		-- Diagnostico del cast (usar con un target que este casteando)
 		local plate
@@ -2807,9 +2871,9 @@ function SlashHandler(msg)
 		if perf.maxInfo then print(T("  En el peor frame: ") .. perf.maxInfo) end
 		print(string.format(T("  Peor evento: %.1f ms %s"), perf.evMax, perf.evMaxName or ""))
 		print(string.format(T("  Por segundo: %.1f actualizaciones, %.1f casts, %.2f restyle"), perf.update / secs, perf.cast / secs, perf.restyle / secs))
-		print(string.format(T("  Placas creadas: %d   Memoria del addon: %.0f KB"), perf.built, GetAddOnMemoryUsage(addonName)))
+		print(string.format(T("  Placas activas: %d   Placas creadas: %d   Memoria del addon: %.0f KB"), perf.active or 0, perf.built, GetAddOnMemoryUsage(addonName)))
 	elseif msg == "perf reset" then
-		perf.start, perf.frames, perf.total, perf.max, perf.evMax = GetTime(), 0, 0, 0, 0
+		perf.start, perf.frames, perf.total, perf.max, perf.evMax, perf.active = GetTime(), 0, 0, 0, 0, 0
 		perf.update, perf.restyle, perf.cast, perf.built = 0, 0, 0, 0
 		perf.maxInfo, perf.evMaxName = nil, nil
 		print(T("HemsworkPlates: medidor reiniciado."))

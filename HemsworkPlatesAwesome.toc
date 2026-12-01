@@ -9,6 +9,7 @@
 Locale\Locale.lua
 Core\Version.lua
 Core\Core.lua
+Modules\Positioning.lua
 Modules\Debuffs.lua
 Data\GCDSpells.lua
 Data\GCDBuffs.lua

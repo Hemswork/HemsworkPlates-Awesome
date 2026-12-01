@@ -660,6 +660,8 @@ local function BuildPlatePage(L)
 		"Ancho maximo del nombre: si no cabe se recorta con ... para que vaya siempre en una sola fila."), On("showName"))
 	Dep(L:Slider(T("Tamano del nivel"), "levelFontSize", 6, 30, 1, nil,
 		"Tamano de letra del nivel (el numero junto a la barra, por ejemplo 80)."), On("showLevel"))
+	Dep(L:Slider(T("Escala independiente del nivel"), "levelScale", 0.75, 2, 0.05, nil,
+		"Hace mas grande o pequeno el nivel sin cambiar el tamano de la placa."), On("showLevel"))
 	Dep(L:Slider(T("Tamano de la calavera"), "bossIconSize", 8, 30, 1, nil,
 		"Calavera de Blizzard que sustituye al nivel ?? en jefes y elites sin nivel."), On("showLevel"))
 
@@ -1506,6 +1508,36 @@ local function FillDefaults(dst, src)
 	end
 end
 
+local PROFILE_LIMITS = {
+	width = { 20, 500 }, height = { 1, 100 }, castHeight = { 1, 100 },
+	scale = { 0.25, 3 }, fontSize = { 5, 40 }, castFontSize = { 5, 40 },
+	nonTargetAlpha = { 0, 0.99 }, nameWidth = { 20, 500 },
+	debuffWidth = { 1, 100 }, debuffHeight = { 1, 100 },
+	gcdWidth = { 1, 100 }, gcdHeight = { 1, 100 },
+	executePct = { 0, 100 }, rangeAlpha = { 0, 1 },
+}
+
+local function ValidateProfile(tbl)
+	if type(tbl) ~= "table" then return false, T("el perfil no es una tabla valida") end
+	for key, limits in pairs(PROFILE_LIMITS) do
+		if tbl[key] ~= nil then
+			if type(tbl[key]) ~= "number" or tbl[key] < limits[1] or tbl[key] > limits[2] then
+				return false, T("el perfil contiene valores fuera de rango") .. " (" .. key .. ")"
+			end
+		end
+	end
+	if tbl.classColors ~= nil and type(tbl.classColors) ~= "table" then
+		return false, T("el perfil contiene colores invalidos")
+	end
+	if tbl.spellOverrides ~= nil and type(tbl.spellOverrides) ~= "table" then
+		return false, T("el perfil contiene hechizos invalidos")
+	end
+	if tbl.customSpells ~= nil and type(tbl.customSpells) ~= "table" then
+		return false, T("el perfil contiene hechizos invalidos")
+	end
+	return true
+end
+
 -- true, o false y el motivo
 -- el texto de un perfil -> su tabla de ajustes (o nil y el motivo)
 function SP.DecodeProfile(text)
@@ -1518,6 +1550,8 @@ function SP.DecodeProfile(text)
 	if type(tbl) ~= "table" or type(tbl.width) ~= "number" then
 		return nil, T("el perfil esta incompleto o danado (copialo entero)")
 	end
+	local valid, err = ValidateProfile(tbl)
+	if not valid then return nil, err end
 	return tbl
 end
 
@@ -1628,6 +1662,15 @@ end
 local HEMSWORK_PROFILE = "HMS1:e3MxOTpmcmllbmRseVBsYXllckNvbG9ye24xO24wO24yO24wO24zO24xO31zNTpuYW1lWG4wO3MxODpjYXN0SW50ZXJydXB0Q29sb3J7bjE7bjE7bjI7bjAuMTtuMztuMC4xO31zMTQ6Y2FzdEV4dHJhV2lkdGhuMDtzOTpjYXN0V2lkdGhuLTE3O3M0OmdjZFluMDtzMTc6Y2xhc3NDb2xvclBsYXllcnN0czExOmNlbnRlclBsYXRldHM4OmFyZW5hSURzdHM0OmZvbnRzMTg6Rm9udHNcRlJJWlFUX18uVFRGczEyOmNsYXNzSWNvbkdhcG4wO3M3Om9mZnNldFluMTM7czEzOmZyaWVuZGx5U2NhbGVuMC45NTtzMTI6YmFybGVzc1dvcmxkbjA7czY6c2hhZG93dHM5Om5hbWVXaWR0aG4xNTA7czE0Omljb25Cb3JkZXJUaW50e24xO24xO24yO24xO24zO24xO31zMTE6dGFwcGVkQ29sb3J7bjE7bjAuNTtuMjtuMC41O24zO24wLjU7fXM2OmdjZFBvc3M0OmxlZnRzNzp0ZXh0dXJlczM3OkludGVyZmFjZVxBZGRPbnNcR2xhZGR5XEltYWdlc1xTbW9vdGhzMTE6aGVhbGVyRW5lbXl0czY6dG90ZW1YbjA7czg6c2hvd05hbWV0czEyOmhvc3RpbGVDb2xvcntuMTtuMC44NTtuMjtuMC4yO24zO24wLjI7fXM4OnN0YWNraW5nZnMxNTpzaG93SW50ZXJydXB0ZXJ0czg6cGFydHlJRHN0czY6dGZDYXN0dHMxMTpmb250T3V0bGluZXMxMjpUSElDS09VVExJTkVzODpsYW5ndWFnZXM0OmF1dG9zMTA6ZGVidWZmQ2F0c3tzNzpkaXNhcm1zdHMxMDpvZmZlbnNpdmVzdHMyOmNjdHMxMDpkZWZlbnNpdmVzdHM3OnNpbGVuY2V0czU6cm9vdHN0czEwOmltbXVuaXRpZXN0czY6b3RoZXJzdH1zMTM6aGVhbHRoSGlkZU1heGZzMTI6aGVhbGVyRW5lbXlYbjA7czEyOmNhc3RJY29uU2l6ZW4xNDtzMTI6c2hvd0Nhc3RUZXh0ZnMxMjpnY2RIaWRlU3dlZXBmczExOnNoYWRvd0FscGhhbjAuNjtzODpmb250U2l6ZW4yMDtzMTA6Ym9yZGVyU2l6ZW4xLjU7czE3Om1vZE5vblRhcmdldEFscGhhdHM4OnN0YWNrR2FwbjI7czEyOmN1c3RvbVNwZWxsc3t9czQ6Z2NkWG4wO3M5OmJhcmxlc3NCR24wO3M5OmNhc3RDb2xvcntuMTtuMTtuMjtuMC43O24zO24wO31zMTI6ZGVidWZmSGVpZ2h0bjMwO3MxMTpkZWJ1ZmZUaW1lcnRzOTp0b3RlbVNpemVuMjQ7czEwOmJvcmRlclRpbnR7bjE7bjE7bjI7bjE7bjM7bjE7fXMxMTpsZXZlbE9mZnNldG44O3MxMjpib3NzSWNvblNpemVuMTM7czY6dG90ZW1ze24yMDYyO3tzNDppY29uczA6czQ6bW9kZW4xO319czU6Y2FzdFluLTM7czE1OmhlYWxlckVuZW15U2l6ZW4xODtzMjA6YmFybGVzc0V4Y2x1ZGVUYXJnZXR0czc6b2Zmc2V0WG4tNTtzMTE6Ym9yZGVyQ29sb3J7bjE7bjA7bjI7bjA7bjM7bjA7bjQ7bjE7fXMxMjpwaXhlbFBlcmZlY3R0czE0OmRlYnVmZkxvY2tvdXRzdHM3OmRlYnVmZlhuLTI4O3MxMTpjbGFtcFRhcmdldHRzODpzaG93Q2FzdHRzMTg6ZnJpZW5kbHlDbGFzc0NvbG9yZnM1OnNoYXBlczM6b2xkczk6Y2xhc3NJY29udHMxMjpjYXN0Rm9udFNpemVuMTI7czk6ZGVidWZmUG9zczU6cmlnaHRzNzpiZ0FscGhhbjAuODU7czU6c2NhbGVuMC44O3M4OnN0YWNrTWF4bjgwO3MxMDpnY2RSZXZlcnNlZnMxMDppY29uQm9yZGVyczg6YmxpenphcmRzMTU6aGVhbGVyUGFydHlTaXplbjE4O3MxNTpkZWJ1ZmZFbmVteU9ubHl0czEyOmhlYWx0aEZvcm1hdG4xO3MxMTpjbGFzc0NvbG9yc3tzMTE6REVBVEhLTklHSFR7bjE7bjAuNzc7bjI7bjAuMTI7bjM7bjAuMjM7fXM3OldBUlJJT1J7bjE7bjAuNzg7bjI7bjAuNjE7bjM7bjAuNDM7fXM3OlBBTEFESU57bjE7bjAuOTY7bjI7bjAuNTU7bjM7bjAuNzM7fXM0Ok1BR0V7bjE7bjAuNDE7bjI7bjAuODtuMztuMC45NDt9czY6UFJJRVNUe24xO24xO24yO24xO24zO24xO31zNzpXQVJMT0NLe24xO24wLjU4O24yO24wLjUxO24zO24wLjc5O31zNjpIVU5URVJ7bjE7bjAuNjc7bjI7bjAuODM7bjM7bjAuNDU7fXM1OkRSVUlEe24xO24xO24yO24wLjQ5O24zO24wLjA0O31zNTpST0dVRXtuMTtuMTtuMjtuMC45NjtuMztuMC40MTt9czY6U0hBTUFOe24xO24wO24yO24wLjQ0O24zO24wLjg3O319czExOmNsYW1wTWFyZ2lubjM1O3M5OnRleHRDb2xvcntuMTtuMTtuMjtuMTtuMztuMTt9czIzOmNhc3RQcm90ZWN0ZWRCb3JkZXJUaW50e24xO24xO24yO24xO24zO24xO31zNzpkZWJ1ZmZzdHM4OmdjZEFscGhhbjE7czE0Om5vblRhcmdldEFscGhhbjAuOTk7czE0OmNhc3RCb3JkZXJUaW50e24xO24xO24yO24xO24zO24xO31zNTpuYW1lWW4yO3MxNDpzaG93SGVhbHRoVGV4dGZzMTI6YmFybGVzc0FyZW5hbjA7czEyOmhlYWxlckVuZW15WW4wO3MxMTpoZWFsZXJQYXJ0eXRzMTQ6c3BlbGxPdmVycmlkZXN7fXMxNTpkZWJ1ZmZBcmVuYU9ubHlmczEzOmxldmVsRm9udFNpemVuMTY7czM6Z2NkZnMxMjpoZWFsZXJQYXJ0eVhuMDtzOTpnY2RIZWlnaHRuMTg7czY6aGVpZ2h0bjEyO3M5OmNhc3RTcGFya3RzOTpzaG93TGV2ZWxmczEyOmhlYWxlclBhcnR5WW4wO3MxMjpzaG93Q2FzdFRpbWV0czEzOmZyaWVuZGx5Q29sb3J7bjE7bjAuMjtuMjtuMC44O24zO24wLjM7fXMxMDpkZWJ1ZmZTaXplbjMwO3MxMTp0YXJnZXRTY2FsZW4xLjE7czEwOnRvdGVtSWNvbnN0czE3OnRhcmdldEJvcmRlckNvbG9ye24xO24xO24yO24xO24zO24xO240O24wLjk7fXM3OmJnQ29sb3J7bjE7bjAuMDU7bjI7bjAuMDU7bjM7bjAuMDU7bjQ7bjAuODU7fXMxMTpkZWJ1ZmZXaWR0aG4zMDtzNzpkZWJ1ZmZZbjA7czEyOnNob3dDYXN0SWNvbnRzMjA6Y2FzdE5vSW50ZXJydXB0Q29sb3J7bjE7bjAuNjtuMjtuMC42O24zO24wLjY7fXMxMDpzaGFkb3dTaXplbjQ7czEwOmNhc3RIZWlnaHRuMTI7czg6Z2NkV2lkdGhuMTg7czE3OmNhc3RJbnRlcnJ1cHRIb2xkbjE7czEzOmNsYXNzSWNvblNpemVuMTk7czE2OmhvdmVyQm9yZGVyQ29sb3J7bjE7bjE7bjI7bjE7bjM7bjE7bjQ7bjAuNTt9czc6Z2NkU2l6ZW4yMjtzMTA6YmFybGVzc1B2RW4wO3MxMDpzdGFja1NwZWVkbjEyO3M1OndpZHRobjEyODtzMTI6bmV1dHJhbENvbG9ye24xO24wLjk1O24yO24wLjg1O24zO24wLjI7fXMxNzp0b3RlbUhpZGVGcmllbmRseWZzODpnY2RUaW1lcnRzNjp0b3RlbVluMDtzMTE6aGVhbHRoVHJhaWx0czEwOmFyZW5hSURQb3NzNDpuYW1lczE1OnRvdGVtUGxhdGVTY2FsZW4xO30="
 
 SP.PRESETS = {
+	{ id = "wotlk_default", name = "Por defecto de WotLK Classic",
+		desc = "Barra redondeada con borde negro grueso, nombre centrado y nivel dentro del extremo derecho, como la referencia.",
+		set = { shape = "modern", width = 128, height = 11, castHeight = 12,
+			fontSize = 12, levelFontSize = 11, nameWidth = 150,
+			classIcon = false, shadow = false, healthTrail = false,
+			friendlyClassColor = false, friendlyPlayerColor = { 0, 0, 1 },
+			showHealthText = false, centerPlate = true,
+			barlessWorld = 0, barlessPvE = 0, barlessBG = 0, barlessArena = 0,
+			friendlyScale = 1 } },
 	{ id = "arena_mark", name = "Arena: aliados con marca",
 		desc = "Rivales con placa completa. Tu equipo sin barra: nombre grande con su color y el icono de su clase encima.",
 		set = { barlessArena = 2, allyMarker = true, targetScale = 1.2,
